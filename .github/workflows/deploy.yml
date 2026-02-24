@@ -1,0 +1,64 @@
+name: Deploy static content to Pages
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+  # schedule:
+  #   - cron: "0 0 1 * *"
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      TF_VAR_my-machine-pub-key: ${{ vars.PUB_KEY }}
+      TF_VAR_apex-domain: ${{ vars.APEX_DOMAIN }}
+      TF_VAR_subdomain: ${{ vars.SUBDOMAIN }}
+      TF_VAR_acme-email: ${{ vars.ACME_EMAIL }}
+      TF_VAR_pvt_key: ${{ secrets.SSH_PRIV_KEY }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Login to AWS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: us-east-1
+          role-to-assume: ${{ secrets.IAMROLE_GITHUB }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Terraform Init
+        run: terraform init
+
+      - name: Terraform Validate
+        run: terraform validate -no-color
+
+      - name: Terraform Plan
+        run: terraform plan -no-color
+
+      - name: Terraform Apply
+        run: terraform apply -no-color --auto-approve
+
+      - name: Terraform save outputs
+        id: terraform-outputs
+        run: |
+          echo "EC2_PUB_IP=$(terraform output -raw ec2_public_ip)" >> "$GITHUB_ENV"
+          echo "FULL_DOMAIN=$(terraform output -raw full_domain)" >> "$GITHUB_ENV"
+      - name: Deploy site files to Nginx
+        uses: Burnett01/rsync-deployments@7.0.2
+        with:
+          switches: -avzr --rsync-path="sudo rsync"
+          path: site_files/
+          remote_path: "/var/www/${{ env.FULL_DOMAIN }}/html/"
+          remote_host: ${{ env.EC2_PUB_IP }}
+          remote_user: ubuntu
+          remote_key: ${{ secrets.SSH_PRIV_KEY }}
