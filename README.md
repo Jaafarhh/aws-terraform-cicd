@@ -1,0 +1,1 @@
+## This project is my personal sandbox for learning Cloud Infrastructure and CI/CD. It provisions an AWS EC2 instance using Terraform, configures secure networking (Security Groups), and automates deployments using a GitHub Actions pipeline authenticated via AWS OIDC (zero static credentials).# aws-terraform-cicd
